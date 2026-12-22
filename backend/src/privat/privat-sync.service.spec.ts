@@ -84,7 +84,7 @@ function build(opts: {
     onChange: () => undefined,
   } as any;
   const service = new PrivatSyncService(privat, oracle, repo, syncConfig, {} as any);
-  return { service, calls };
+  return { service, calls, privat };
 }
 
 describe('PrivatSyncService', () => {
@@ -140,8 +140,8 @@ describe('PrivatSyncService', () => {
   });
 
   it('records the error and stops when Privat is unreachable', async () => {
-    const { service } = build({ rows: [] });
-    (service as any).privat.getTransactionsForSync = async () => {
+    const { service, privat } = build({ rows: [] });
+    privat.getTransactionsForSync = async () => {
       throw new Error('ПриватБанк недоступний: ETIMEDOUT');
     };
     const run = await service.sync('cron');
@@ -167,8 +167,8 @@ describe('PrivatSyncService', () => {
   it('does not start a second pass while one is running', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const { service } = build({ rows: [] });
-    (service as any).privat.getTransactionsForSync = async () => {
+    const { service, privat } = build({ rows: [] });
+    privat.getTransactionsForSync = async () => {
       await gate;
       return [];
     };

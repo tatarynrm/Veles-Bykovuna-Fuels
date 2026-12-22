@@ -60,6 +60,7 @@ const syncNav = [
   { href: '/workflow/sync/novaposhta', label: 'sync.npToOracle', icon: Package, tour: 'nav-sync-np' },
   { href: '/workflow/sync/okko', label: 'sync.okkoToOracle', icon: Fuel, tour: 'nav-sync-okko' },
   { href: '/workflow/sync/privat', label: 'sync.privatToOracle', icon: Landmark, tour: 'nav-sync-privat', staffOnly: true },
+  { href: '/workflow/sync/exim', label: 'sync.eximToOracle', icon: Landmark, tour: 'nav-sync-exim', staffOnly: true },
   { href: '/workflow/sync/upg', label: 'sync.upgToOracle', icon: CreditCard, tour: 'nav-sync-upg' },
   { href: '/workflow/sync/shell', label: 'sync.shellToOracle', icon: Receipt, tour: 'nav-sync-shell' },
 ];
@@ -68,6 +69,7 @@ const syncNav = [
  * Банк → Приват24 → розділи. Фінансові дані компанії — гостю не показуємо (сервер теж відмовляє).
  * Рахунки й картки — різні API банку, тому окремі сторінки.
  */
+const eximNav = [{ href: '/workflow/bank/exim/transactions', label: 'bank.transactions', icon: Landmark, tour: 'nav-bank-exim' }];
 const bankNav = [
   { href: '/workflow/bank/privat24/transactions', label: 'bank.transactions', icon: Receipt, tour: 'nav-bank-privat24' },
   { href: '/workflow/bank/privat24/cards', label: 'bank.cardTransactions', icon: CreditCard, tour: 'nav-bank-privat24-cards' },
@@ -353,14 +355,14 @@ export default function Sidebar({ apiStatus }: SidebarProps) {
             <>
               {/* Згорнутою рейкою підпис замінює риска; розгорнутою заголовок дає сама група. */}
               {isCollapsed && <SectionLabel>{t('nav.bank')}</SectionLabel>}
-              {/* Група «Банк» → підменю банків (поки лише Приват24) */}
+              {/* Група «Банк» → підменю банків */}
               <div
                 className={`glass-inset ${isCollapsed ? 'p-0.5' : 'mt-4 p-1'}`}
                 data-tour="nav-bank"
               >
                 {isCollapsed ? (
                   <div className="space-y-0.5">
-                    {bankNav.map((sub) => {
+                    {[...bankNav, ...eximNav].map((sub) => {
                       const active = pathname === sub.href;
                       const SubIcon = sub.icon;
                       return (
@@ -368,7 +370,7 @@ export default function Sidebar({ apiStatus }: SidebarProps) {
                           key={sub.href}
                           href={sub.href}
                           data-tour={sub.tour}
-                          title={t(sub.label)}
+                          title={t(sub.href.includes("/exim/") ? "bank.exim" : "bank.privat24") + " · " + t(sub.label)}
                           className={`flex items-center justify-center rounded-control py-2 transition-colors ${
                             active
                               ? 'bg-accent/10 text-accent'
@@ -407,12 +409,13 @@ export default function Sidebar({ apiStatus }: SidebarProps) {
 
                     {bankOpen && (
                       <div className="mt-0.5 space-y-0.5 pl-1">
-                        {/* Підменю банку: Приват24 → його розділи */}
+                        {[{ name: 'bank.privat24', links: bankNav }, { name: 'bank.exim', links: eximNav }].map(group => (
+                        <div key={group.name}>
                         <p className="flex items-center gap-2 px-2.5 pb-0.5 pt-1.5 text-micro font-semibold uppercase tracking-wide text-txt-muted">
                           <Banknote className="h-3 w-3" />
-                          {t('bank.privat24')}
+                          {t(group.name)}
                         </p>
-                        {bankNav.map((sub) => {
+                        {group.links.map((sub) => {
                           const active = pathname === sub.href;
                           const SubIcon = sub.icon;
                           return (
@@ -434,6 +437,7 @@ export default function Sidebar({ apiStatus }: SidebarProps) {
                             </Link>
                           );
                         })}
+                        </div>))}
                       </div>
                     )}
                   </>

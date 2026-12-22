@@ -10,8 +10,9 @@ import { t } from '@/lib/i18n';
 
 /** Вкладки Приват24: рахунки й картки — окремі API банку, окремі дані. */
 const TABS = [
-  { href: '/workflow/bank/privat24/transactions', label: 'bank.transactions', icon: Receipt },
+  { href: '/workflow/bank/privat24/transactions', label: 'bank.privat24', icon: Receipt },
   { href: '/workflow/bank/privat24/cards', label: 'bank.cardTransactions', icon: CreditCard },
+  { href: '/workflow/bank/exim/transactions', label: 'bank.exim', icon: Landmark },
 ];
 
 interface BankShellProps {
@@ -69,7 +70,7 @@ export default function BankShell({ title, subtitle, actions, status, children }
                     }`}
                   >
                     <Icon className={`h-3.5 w-3.5 ${active ? 'text-accent' : 'text-txt-muted'}`} />
-                    <span>{t(tab.label)}</span>
+                    <span>{t(tab.label)}{tab.icon !== CreditCard && ' · ' + t('bank.transactions')}</span>
                   </Link>
                 );
               })}

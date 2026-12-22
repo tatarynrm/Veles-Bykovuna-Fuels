@@ -27,6 +27,11 @@ const DEFAULTS: SyncConfig = {
     times: ["08:30", "11:30", "14:30", "17:30"],
     lookbackDays: 1,
   },
+  exim: {
+    enabled: true,
+    times: ["08:30", "11:30", "14:30", "17:30"],
+    lookbackDays: 1,
+  },
 };
 
 /**
@@ -226,6 +231,7 @@ export class SyncConfigService implements OnModuleDestroy {
     const np = raw.novaposhta ?? {};
     const gps = raw.gps ?? {};
     const privat = raw.privat ?? {};
+    const exim = raw.exim ?? {};
     return {
       fuel: {
         times: timeList(fuel.times, DEFAULTS.fuel.times),
@@ -275,6 +281,19 @@ export class SyncConfigService implements OnModuleDestroy {
         lookbackDays: int(
           privat.lookbackDays,
           DEFAULTS.privat.lookbackDays,
+          0,
+          31,
+        ),
+      },
+      exim: {
+        enabled: bool(
+          exim.enabled,
+          this.envBool("EXIM_SYNC_ENABLED", DEFAULTS.exim.enabled),
+        ),
+        times: timeList(exim.times, DEFAULTS.exim.times),
+        lookbackDays: int(
+          exim.lookbackDays,
+          DEFAULTS.exim.lookbackDays,
           0,
           31,
         ),

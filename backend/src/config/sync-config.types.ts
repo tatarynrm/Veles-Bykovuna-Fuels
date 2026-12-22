@@ -39,6 +39,7 @@ export interface SyncConfig {
   novaposhta: NovaPoshtaSyncConfig;
   gps: GpsSyncConfig;
   privat: PrivatSyncConfig;
+  exim: PrivatSyncConfig;
 }
 
 /** Стан читання файлу — показуємо на сторінках синхронізації. */

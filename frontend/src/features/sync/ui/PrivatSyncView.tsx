@@ -78,12 +78,13 @@ const duration = (ms: number) => {
 const n = (value: number) => value.toLocaleString('uk-UA');
 const sum = (value: number) => value.toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function PrivatSyncView() {
+export default function PrivatSyncView({bank = 'privat'}: {bank?: 'privat' | 'exim'}) {
+  const name = bank === 'exim' ? 'Укрексімбанку' : 'ПриватБанку';
   const { authenticated } = useAuthGuard();
   const { isGuest } = useSessionUser();
   const [pollMs, setPollMs] = useState(SYNC_POLL_MS);
   const { data: s, error, refresh } = usePolledStatus<PrivatSyncStatus>(
-    '/api/privat/sync-status',
+    `/api/${bank}/sync-status`,
     authenticated && !isGuest,
     pollMs,
   );
@@ -110,7 +111,7 @@ export default function PrivatSyncView() {
   if (!authenticated) return null;
 
   const meta = {
-    title: 'Синхронізація ПриватБанку',
+    title: `Синхронізація ${name}`,
     subtitle: 'Транзакції рахунків → Oracle (P_BANK.AddBankV, таблиця BANKV) · кроном за розкладом, або вручну',
   };
 
@@ -143,7 +144,7 @@ export default function PrivatSyncView() {
       kind === 'period' &&
       chosenDays > CONFIRM_DAYS &&
       !window.confirm(
-        `Передати в Oracle всі проведені транзакції ПриватБанку за ${dmy(from)} – ${dmy(to)} ` +
+        `Передати в Oracle всі проведені транзакції ${name} за ${dmy(from)} – ${dmy(to)} ` +
           `(${n(chosenDays)} дн., ${n(chosenWindows)} вікон по черзі)?\n` +
           'Те, що вже є в BANKV, пропускається.',
       )
@@ -153,7 +154,7 @@ export default function PrivatSyncView() {
     setStarting(kind);
     try {
       const body = kind === 'run' ? {} : kind === 'dry' ? { dryRun: true, from, to } : { from, to };
-      const res = await apiSend<{ started: boolean; message: string }>('POST', '/api/privat/sync', body);
+      const res = await apiSend<{ started: boolean; message: string }>('POST', `/api/${bank}/sync`, body);
       setNotice({ ok: res.started, text: res.message });
     } catch (e: any) {
       setNotice({ ok: false, text: e?.message ?? 'Не вдалося запустити синхронізацію' });
@@ -246,7 +247,7 @@ export default function PrivatSyncView() {
         <div className="glass-panel flex items-start gap-2 p-4 text-2xs text-txt-secondary">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
           <span>
-            Запис у базу вимкнено — він пише в живу таблицю. Щоб увімкнути, задайте <code>privat.enabled: true</code> у{' '}
+            Запис у базу вимкнено — він пише в живу таблицю. Щоб увімкнути, задайте <code>{bank}.enabled: true</code> у{' '}
             <code>{s.config.configFile}</code> (зміни підхоплюються без перезапуску). «Пробний прохід» працює й так.
           </span>
         </div>
@@ -256,7 +257,7 @@ export default function PrivatSyncView() {
         <div className="glass-panel flex items-start gap-2 p-4 text-2xs text-txt-secondary">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
           <span>
-            ПриватБанк не налаштовано. Задайте <code>PRIVAT_BANK_API_KEY</code> у <code>backend/.env</code>.
+            Банк не налаштовано. Перевірте <code>{bank === 'exim' ? 'EXIM_API_URL, EXIM_LOGIN, EXIM_PASSWORD, EXIM_SECRET_KEY' : 'PRIVAT_BANK_API_KEY'}</code> у <code>backend/.env</code>.
           </span>
         </div>
       )}

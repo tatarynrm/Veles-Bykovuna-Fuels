@@ -12,10 +12,12 @@ import {
   nextDailyRun,
   splitPeriod,
 } from "../fuel-sync/fuel-sync.utils";
+import { PrivatTransaction } from "./privat.mapper";
 import { PrivatApiService } from "./privat-api.service";
 import { BankRepository } from "./bank.repository";
 import {
   AddBankVParams,
+  PRIVAT_BANK_IDNT,
   mapPrivatToAddBankV,
   shouldSyncPrivat,
 } from "./privat-bank.mapper";
@@ -30,7 +32,7 @@ export interface PrivatSyncWindow {
   from: string;
   to: string;
   status: PrivatWindowStatus;
-  /** Рядків отримано з виписки ПриватБанку. */
+  /** Рядків отримано з виписки банку. */
   fetched: number;
   /** Не пишемо: ще не проведені / сторновані / без обов'язкових даних. */
   skipped: number;
@@ -114,10 +116,10 @@ const daysBetween = (from: string, to: string) =>
   );
 
 /**
- * ПриватБанк → Oracle: транзакції рахунків у `P_BANK.AddBankV` (таблиця `BANKV`).
+ * Банківська виписка → Oracle: транзакції рахунків у `P_BANK.AddBankV` (таблиця `BANKV`).
  *
- * У задані часи (`privat.times` у sync-config.json, за замовчуванням 08:30, 11:30, 14:30,
- * 17:30) читає виписку за СЬОГОДНІ — разом із `privat.lookbackDays` попередніх днів (за
+ * У задані часи (`<bank>.times` у sync-config.json, за замовчуванням 08:30, 11:30, 14:30,
+ * 17:30) читає виписку за СЬОГОДНІ — разом із `<bank>.lookbackDays` попередніх днів (за
  * замовчуванням 1, тобто сьогодні + учора) — і передає процедурі кожну проведену транзакцію.
  * Попередній день потрібен не для «історії»: проведення, що прийшло між останнім запуском
  * доби та північчю, інакше випало б, бо о 00:00 вікно вже нове.
@@ -127,12 +129,11 @@ const daysBetween = (from: string, to: string) =>
  * Безпечно запускати скільки завгодно разів: уже записане відсіюється за ID банку ще до
  * виклику, а сама процедура додатково не пускає дублів і нічого не оновлює.
  *
- * Керується `privat.enabled` у backend/sync-config.json (запасний — PRIVAT_SYNC_ENABLED у .env);
+ * Керується `<bank>.enabled` у backend/sync-config.json (запасний — <BANK>_SYNC_ENABLED у .env);
  * за замовчуванням УВІМКНЕНО й пише в живу БД. `dryRun` нічого не пише й працює без цього прапорця.
  */
-@Injectable()
-export class PrivatSyncService implements OnModuleInit {
-  private readonly logger = new Logger(PrivatSyncService.name);
+export abstract class BankSyncService<T> implements OnModuleInit {
+  private readonly logger = new Logger(this.constructor.name);
   private running = false;
   private startedAt: number | null = null;
   private mode: PrivatSyncMode | null = null;
@@ -141,7 +142,14 @@ export class PrivatSyncService implements OnModuleInit {
   private lastRun: PrivatSyncRun | null = null;
 
   constructor(
-    private readonly privat: PrivatApiService,
+    private readonly source: {
+      isConfigured(): boolean;
+      getTransactionsForSync(from: string, to: string): Promise<T[]>;
+    },
+    private readonly bank: "privat" | "exim",
+    private readonly bankId: string,
+    private readonly eligible: (row: T) => boolean,
+    private readonly mapRow: (row: T) => AddBankVParams,
     private readonly oracle: OracleService,
     private readonly repo: BankRepository,
     private readonly syncConfig: SyncConfigService,
@@ -150,7 +158,7 @@ export class PrivatSyncService implements OnModuleInit {
 
   /** Налаштування читаємо щоразу — зміни у файлі діють без перезапуску. */
   private get settings() {
-    return this.syncConfig.get().privat;
+    return this.syncConfig.get()[this.bank];
   }
 
   private cronLabel(): string {
@@ -173,7 +181,7 @@ export class PrivatSyncService implements OnModuleInit {
       : [];
     rescheduleJobs(
       this.registry,
-      "privat-sync",
+      this.bank + "-sync",
       expressions,
       () => this.sync("cron"),
       this.logger,
@@ -185,7 +193,7 @@ export class PrivatSyncService implements OnModuleInit {
     return {
       enabled,
       oracleConfigured: this.oracle.isConfigured(),
-      bankConfigured: this.privat.isConfigured(),
+      bankConfigured: this.source.isConfigured(),
       running: this.running,
       startedAt: this.startedAt ? new Date(this.startedAt).toISOString() : null,
       mode: this.mode,
@@ -214,11 +222,13 @@ export class PrivatSyncService implements OnModuleInit {
   /** Чому прохід не можна починати (або `null`). */
   private blockReason(dryRun: boolean): string | null {
     if (this.running) return "Синхронізація вже триває";
-    if (!this.privat.isConfigured())
-      return "ПриватБанк не налаштовано (PRIVAT_BANK_API_KEY)";
+    if (!this.source.isConfigured())
+      return this.bank === "exim"
+        ? "Укрексімбанк не налаштовано"
+        : "ПриватБанк не налаштовано (PRIVAT_BANK_API_KEY)";
     if (dryRun) return null;
     if (!this.settings.enabled) {
-      return `Синхронізацію вимкнено: увімкніть privat.enabled у ${this.syncConfig.getStatus().file}`;
+      return `Синхронізацію вимкнено: увімкніть ${this.bank}.enabled у ${this.syncConfig.getStatus().file}`;
     }
     if (!this.oracle.isConfigured()) return "Oracle не налаштовано";
     return null;
@@ -229,9 +239,10 @@ export class PrivatSyncService implements OnModuleInit {
    * lookbackDays); з `from` — вибраний діапазон: кінець за замовчуванням і максимум — сьогодні
    * (майбутнє банк однаково не віддасть), довжина — не більше MAX_PERIOD_DAYS.
    */
-  private plan(
-    period?: { from?: string; to?: string },
-  ): { mode: PrivatSyncMode; from: string; to: string } | { error: string } {
+  private plan(period?: {
+    from?: string;
+    to?: string;
+  }): { mode: PrivatSyncMode; from: string; to: string } | { error: string } {
     const today = localYmd();
     if (!period?.from && !period?.to) {
       return {
@@ -391,16 +402,16 @@ export class PrivatSyncService implements OnModuleInit {
     run: PrivatSyncRun,
   ): Promise<void> {
     try {
-      const rows = await this.privat.getTransactionsForSync(w.from, w.to);
+      const rows = await this.source.getTransactionsForSync(w.from, w.to);
       w.fetched = rows.length;
 
-      const eligible = rows.filter(shouldSyncPrivat);
+      const eligible = rows.filter(this.eligible);
       w.skipped = rows.length - eligible.length;
-      const params = eligible.map(mapPrivatToAddBankV);
+      const params = eligible.map(this.mapRow);
 
       // Вже записане відсіюємо до виклику процедури. Для dryRun це лише SELECT, і лише якщо Oracle є.
       const stored = this.oracle.isConfigured()
-        ? await this.repo.getStoredIds(w.from, w.to)
+        ? await this.repo.getStoredIds(w.from, w.to, this.bankId)
         : new Set<string>();
       const fresh = params.filter(
         (p) => !stored.has(p.bank_trans_id.toUpperCase()),
@@ -442,5 +453,28 @@ export class PrivatSyncService implements OnModuleInit {
       w.at = new Date().toISOString();
       throw error;
     }
+  }
+}
+
+@Injectable()
+export class PrivatSyncService extends BankSyncService<PrivatTransaction> {
+  constructor(
+    privat: PrivatApiService,
+    oracle: OracleService,
+    repo: BankRepository,
+    syncConfig: SyncConfigService,
+    registry: SchedulerRegistry,
+  ) {
+    super(
+      privat,
+      "privat",
+      PRIVAT_BANK_IDNT,
+      shouldSyncPrivat,
+      mapPrivatToAddBankV,
+      oracle,
+      repo,
+      syncConfig,
+      registry,
+    );
   }
 }

@@ -81,12 +81,13 @@ function presetRequest(key: Exclude<PresetKey, 'custom'>): PrivatRequest {
   }
 }
 
-export default function PrivatTransactionsView() {
+export default function PrivatTransactionsView({bank = 'privat'}: {bank?: 'privat' | 'exim'}) {
+  const exim = bank === 'exim';
   const { authenticated } = useAuthGuard();
   const { user, isGuest } = useSessionUser();
   const ready = authenticated && Boolean(user) && !isGuest;
 
-  const { transactions, balances, loading, error, balanceError, load } = usePrivatStatements(ready);
+  const { transactions, balances, loading, error, balanceError, load } = usePrivatStatements(ready, bank);
 
   // За замовчуванням — сьогодні (було 7 днів).
   const [preset, setPreset] = useState<PresetKey>('today');
@@ -138,7 +139,14 @@ export default function PrivatTransactionsView() {
   // Рахунки: з залишків, а якщо їх не вдалося отримати — з тих, що трапились в операціях.
   const accounts = useMemo(() => {
     const seen = new Set<string>();
-    const rows: PrivatBalance[] = [];
+    const rows: Pick<PrivatBalance,'account'|'name'|'currency'|'balance_out'|'state'|'last_movement'>[] = [];
+    if (exim) {
+      for (const tx of transactions?.items ?? []) {
+        if (!tx.account || seen.has(tx.account)) continue;
+        seen.add(tx.account);
+        rows.push({account:tx.account,name:tx.me.name,currency:tx.currency,balance_out:null,state:null,last_movement:tx.date});
+      }
+    }
     for (const b of balances?.items ?? []) {
       if (!b.account || seen.has(b.account)) continue;
       seen.add(b.account);
@@ -147,7 +155,7 @@ export default function PrivatTransactionsView() {
     return rows.sort((a, b) =>
       a.currency === b.currency ? (a.account ?? '').localeCompare(b.account ?? '') : a.currency === 'UAH' ? -1 : b.currency === 'UAH' ? 1 : (a.currency ?? '').localeCompare(b.currency ?? ''),
     );
-  }, [balances]);
+  }, [balances, exim, transactions]);
 
   const toggleRow = (id: string) =>
     setOpen((prev) => {
@@ -163,7 +171,7 @@ export default function PrivatTransactionsView() {
         ? dmy(shown.from)
         : `${dmy(shown.from)} – ${dmy(shown.to)}`
     : NO_DATA;
-  const fileStem = `privat24_${shown?.scope === 'interim' ? 'today_' + localYmd() : `${shown?.from ?? ''}_${shown?.to ?? ''}`}`;
+  const fileStem = `${exim ? "exim" : "privat24"}_${shown?.scope === 'interim' ? 'today_' + localYmd() : `${shown?.from ?? ''}_${shown?.to ?? ''}`}`;
 
   if (!authenticated) return null;
 
@@ -217,8 +225,8 @@ export default function PrivatTransactionsView() {
 
   return (
     <BankShell
-      title="Приват24 · Транзакції"
-      subtitle="ПриватБанк · виписка рахунків з «Автоклієнта» — усі операції за період (лише читання)"
+      title={exim ? "Укрексімбанк · Транзакції" : "Приват24 · Транзакції"}
+      subtitle={exim ? "Проведені операції за вибраний період" : "ПриватБанк · виписка рахунків з «Автоклієнта» — усі операції за період (лише читання)"}
       status={statusChip}
       actions={actions}
     >
@@ -276,7 +284,7 @@ export default function PrivatTransactionsView() {
           <div>
             <div className="mb-2 flex items-center justify-between">
               <h3 className="micro-label flex items-center gap-1.5">
-                <Wallet className="h-3 w-3" /> Рахунки · залишок на кінець останнього фінального дня
+                <Wallet className="h-3 w-3" /> {exim ? "Рахунки з операціями за період" : "Рахунки · залишок на кінець останнього фінального дня"}
               </h3>
               {account && (
                 <button onClick={() => setAccount(null)} className="btn btn-ghost h-6 px-2 text-micro">
@@ -317,7 +325,7 @@ export default function PrivatTransactionsView() {
                         <span className="badge badge-neutral">{b.currency ?? NO_DATA}</span>
                       </span>
                       <span className="mt-1 block text-lg font-semibold tabular text-txt-primary">
-                        {money(b.balance_out, b.currency)}
+                        {exim ? count(items.filter(tx => tx.account === b.account).length) + ' опер.' : money(b.balance_out, b.currency)}
                       </span>
                       <span className="mt-0.5 block truncate font-mono text-micro text-txt-muted" title={b.account ?? undefined}>
                         {b.account}
@@ -330,7 +338,7 @@ export default function PrivatTransactionsView() {
                   );
                 })}
                 {!loading && accounts.length === 0 && !balanceError && (
-                  <p className="text-2xs text-txt-muted">Банк не повернув жодного рахунку.</p>
+                  <p className="text-2xs text-txt-muted">{exim ? 'За вибраний період операцій немає.' : 'Банк не повернув жодного рахунку.'}</p>
                 )}
               </div>
             )}
@@ -372,8 +380,7 @@ export default function PrivatTransactionsView() {
                     {filtered.length === items.length
                       ? count(items.length)
                       : `${count(filtered.length)} з ${count(items.length)}`}
-                    {' · '}
-                    {count(transactions.pages)} стор. банку
+                    {!exim && <> · {count(transactions.pages)} стор. банку</>}
                   </span>
                 )}
               </h3>
@@ -506,11 +513,11 @@ export default function PrivatTransactionsView() {
           <div className="glass-panel flex items-start gap-2 p-4 text-2xs leading-relaxed text-txt-secondary">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-txt-muted" />
             <span>
-              Дані читаються з API «Автоклієнт» (<code>/api/statements</code>) і нічого не змінюють у банку.
+              {exim ? 'Виписка з API Укрексімбанку. Перегляд не записує дані в Oracle.' : <>Дані читаються з API «Автоклієнт» (<code>/api/statements</code>) і нічого не змінюють у банку.
               Унікальна операція — <code>REF</code>+<code>REFN</code> (поле <code>id</code>); саме за ним
               ітимуть дублі при майбутньому запису в базу. «Сьогодні» — проміжна виписка (ще не фінальна),
               решта — за вибраний період. Підсумки не враховують сторновані (t) та забраковані (n) платежі.
-              Експорт містить усі поля, які віддав банк. Кеш на бекенді — 1 хв.
+              Експорт містить усі поля, які віддав банк. Кеш на бекенді — 1 хв.</>}
             </span>
           </div>
         </>
@@ -578,7 +585,7 @@ function TxDetails({ tx }: { tx: PrivatTransaction }) {
     {
       title: 'Платіж',
       rows: [
-        ['Ідентифікатор (REF+REFN)', tx.id],
+        ['Ідентифікатор операції', tx.id],
         ['REF / REFN', `${tx.ref ?? NO_DATA} / ${tx.refn ?? NO_DATA}`],
         ['Номер документа', tx.doc_number],
         ['Тип документа', tx.doc_type],

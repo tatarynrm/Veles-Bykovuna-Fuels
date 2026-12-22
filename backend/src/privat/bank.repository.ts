@@ -58,10 +58,10 @@ export class BankRepository {
     this.procedure = valid ? proc : DEFAULT_PROC;
   }
 
-  /** Ідентифікатори Привату, уже записані в BANKV за вікно [dateFrom, dateTo] (YYYY-MM-DD, включно). */
-  async getStoredIds(dateFrom: string, dateTo: string): Promise<Set<string>> {
+  /** Ідентифікатори банку, уже записані в BANKV за вікно [dateFrom, dateTo] (YYYY-MM-DD, включно). */
+  async getStoredIds(dateFrom: string, dateTo: string, bankId = PRIVAT_BANK_IDNT): Promise<Set<string>> {
     const rows = await this.oracle.query<{ ID: string }>(STORED_IDS_SQL, {
-      bank_idnt: PRIVAT_BANK_IDNT,
+      bank_idnt: bankId,
       date_from: dateFrom,
       date_to: dateTo,
     });
@@ -100,7 +100,7 @@ export class BankRepository {
       const count = async () => {
         const result = await conn.execute<{ CNT: number }>(
           COUNT_SQL,
-          { bank_idnt: PRIVAT_BANK_IDNT },
+          { bank_idnt: rows[0].bank_idnt },
           { outFormat: oracledb.OUT_FORMAT_OBJECT },
         );
         return Number(result.rows?.[0]?.CNT ?? 0);

@@ -14,6 +14,7 @@ const TABS: { href: string; label: string; icon: React.ElementType; staffOnly?: 
   { href: '/workflow/sync/novaposhta', label: 'sync.npToOracle', icon: Package },
   { href: '/workflow/sync/okko', label: 'sync.okkoToOracle', icon: Fuel },
   { href: '/workflow/sync/privat', label: 'sync.privatToOracle', icon: Landmark, staffOnly: true },
+  { href: '/workflow/sync/exim', label: 'sync.eximToOracle', icon: Landmark, staffOnly: true },
   { href: '/workflow/sync/upg', label: 'sync.upgToOracle', icon: CreditCard },
   { href: '/workflow/sync/shell', label: 'sync.shellToOracle', icon: Receipt },
 ];

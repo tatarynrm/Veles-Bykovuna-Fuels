@@ -14,6 +14,7 @@ const configOf = (enabled: boolean, times = ['09:00', '15:00'], lookbackDays = 7
   },
   novaposhta: { enabled: true, everyHours: 3, windowDays: 40 },
   gps: { enabled: false, everyMinutes: 1 },
+  exim: {enabled:false,times:[],lookbackDays:1},
   privat: { enabled: false, times: ['08:30', '11:30', '14:30', '17:30'], lookbackDays: 1 },
 });
 

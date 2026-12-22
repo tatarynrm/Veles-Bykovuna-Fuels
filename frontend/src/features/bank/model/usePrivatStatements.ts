@@ -23,7 +23,7 @@ export interface PrivatRequest {
  * (операції та залишки) ідуть паралельно з браузера, але на бекенді стоять в одній
  * черзі — ліміт вендора не порушується. Відповідь на застарілий запит ігнорується.
  */
-export function usePrivatStatements(enabled: boolean) {
+export function usePrivatStatements(enabled: boolean, bank: 'exim' | 'privat' = 'privat') {
   const [transactions, setTransactions] = useState<PrivatTransactionsResult | null>(null);
   const [balances, setBalances] = useState<PrivatList<PrivatBalance> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -46,9 +46,9 @@ export function usePrivatStatements(enabled: boolean) {
       };
 
       const [tx, bal] = await Promise.allSettled([
-        apiGet<PrivatTransactionsResult>('/api/privat/transactions', params),
+        apiGet<PrivatTransactionsResult>(`/api/${bank}/transactions`, params),
         // Залишки не залежать від періоду: «поточний» стан = останній фінальний день.
-        apiGet<PrivatList<PrivatBalance>>('/api/privat/balances', {
+        bank === "exim" ? Promise.resolve(null) : apiGet<PrivatList<PrivatBalance>>('/api/privat/balances', {
           scope: 'final',
           force: force ? 1 : undefined,
         }),
@@ -67,7 +67,7 @@ export function usePrivatStatements(enabled: boolean) {
       }
       setLoading(false);
     },
-    [],
+    [bank],
   );
 
   useEffect(() => {
